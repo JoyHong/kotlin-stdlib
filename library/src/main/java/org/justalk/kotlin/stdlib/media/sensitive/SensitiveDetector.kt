@@ -30,7 +30,7 @@ object SensitiveDetector {
     private lateinit var config: SensitiveConfig
     private var logSink: SensitiveLogSink? = null
 
-    /** Checks the device and the host's ORT installation before initializing inference. */
+    /** 初始化前检查设备和宿主提供的 ONNX Runtime。 */
     fun isSupported(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Process.is64Bit() ||
             Build.SUPPORTED_64_BIT_ABIS.firstOrNull() != "arm64-v8a"
@@ -47,7 +47,7 @@ object SensitiveDetector {
         }
     }
 
-    /** Pass a verified local file path or file:///android_asset/... from the host app. */
+    /** 传入宿主已校验的本地文件路径或 file:///android_asset/...。 */
     fun initialize(
         modelPath: String,
         config: SensitiveConfig = SensitiveConfig(),
@@ -62,12 +62,10 @@ object SensitiveDetector {
     }
 
     /**
-     * Registers [streamId] for one detection, replacing any previous registration for that ID.
-     * Samples every [frameInterval] frames, starting at frame [frameInterval].
+     * 注册实时视频流，覆盖同一 [streamId] 的旧注册，从第 [frameInterval] 帧开始每隔 [frameInterval] 帧抽检一次。
      *
-     * The first sensitive frame stops detection. The stream is automatically unregistered
-     * before [onSensitive] runs on the main thread. The host owns the returned bitmap.
-     * Call [registerStream] again to resume detection, or [unregisterStream] to stop early.
+     * 首次命中后自动注销，再在主线程回调 [onSensitive]，返回的 Bitmap 由宿主管理。
+     * 重新调用 [registerStream] 可恢复检测，调用 [unregisterStream] 可提前停止。
      */
     fun registerStream(
         streamId: String,
@@ -79,7 +77,7 @@ object SensitiveDetector {
             .register(streamId, frameInterval, onSensitive)
     }
 
-    /** Packed I420 at the current position. Clockwise rotation in degrees. Safe to reuse on return. */
+    /** 从当前位置读取紧密排列的 I420 数据，旋转角度按顺时针计，返回后可立即复用缓冲区。 */
     fun analyzeFrame(streamId: String, buffer: ByteBuffer, width: Int, height: Int, rotation: Int = 0) {
         streams?.submit(streamId, buffer, width, height, rotation)
     }
@@ -89,7 +87,7 @@ object SensitiveDetector {
     }
 
     suspend fun isSensitiveImage(uri: Uri): Boolean = logDetection(logSink, config, "image", uri) { log ->
-        queue.run { session ->
+        queue.run { classifier ->
             val options = BitmapFactory.Options()
             fun decode(): Bitmap? {
                 log?.stage = "open"
@@ -108,9 +106,9 @@ object SensitiveDetector {
                 ?: throw IOException("Cannot decode image")
             try {
                 log?.stage = "model"
-                val active = session()
+                val active = classifier()
                 log?.stage = STAGE_INFERENCE
-                val scores = FrameClassifier().classify(image, active)
+                val scores = active.classify(image)
                 log?.stage = "release"
                 log?.recordFrame(scores)
                 scores.isSensitive(config)
@@ -121,9 +119,9 @@ object SensitiveDetector {
     }
 
     suspend fun isSensitiveVideo(uri: Uri): Boolean = logDetection(logSink, config, "video", uri) { log ->
-        queue.run { session ->
+        queue.run { classifier ->
             log?.stage = "model"
-            detectVideo(uri, session(), config, log)
+            detectVideo(uri, classifier(), config, log)
         }
     }
 }

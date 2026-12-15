@@ -1,7 +1,6 @@
 package org.justalk.kotlin.stdlib.media.sensitive
 
 import ai.onnxruntime.OrtException
-import ai.onnxruntime.OrtSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,12 +15,12 @@ import kotlinx.coroutines.withContext
 internal class DetectionQueue(private val modelPath: String) {
     private val files = Mutex()
     private val cleanupScope = CoroutineScope(Dispatchers.IO)
-    private var session: OrtSession? = null
+    private var classifier: FrameClassifier? = null
     private var idleRelease: Job? = null
     private var pending = 0
 
-    // Keep the caller's Job while waiting and processing the entire file.
-    suspend fun run(detect: suspend (session: () -> OrtSession) -> Boolean): Boolean {
+    // 排队和处理文件期间始终沿用调用方的 Job，便于取消。
+    suspend fun run(detect: suspend (classifier: () -> FrameClassifier) -> Boolean): Boolean {
         currentCoroutineContext().ensureActive()
         submitted()
         try {
@@ -30,14 +29,14 @@ internal class DetectionQueue(private val modelPath: String) {
                     try {
                         detect {
                             ensureActive()
-                            val active = session ?: openSession(modelPath).also { session = it }
+                            val active = classifier ?: FrameClassifier(modelPath).also { classifier = it }
                             ensureActive()
                             active
                         }.also { ensureActive() }
                     } catch (error: OrtException) {
-                        // The host may replace an incompatible model at the same path.
-                        val failed = session
-                        session = null
+                        // 宿主可能在原路径替换不兼容的模型，下次检测时重新加载。
+                        val failed = classifier
+                        classifier = null
                         try {
                             failed?.close()
                         } catch (closeError: Throwable) {
@@ -55,7 +54,7 @@ internal class DetectionQueue(private val modelPath: String) {
         }
     }
 
-    // Count waiters too, including a file waiting for a close already in progress.
+    // 等待上一次关闭完成的任务也计入排队数量。
     @Synchronized
     private fun submitted() {
         pending++
@@ -66,18 +65,18 @@ internal class DetectionQueue(private val modelPath: String) {
     @Synchronized
     private fun finished() {
         pending--
-        if (pending != 0 || session == null) return
+        if (pending != 0 || classifier == null) return
         idleRelease = cleanupScope.launch {
             delay(60_000)
             files.withLock {
                 val expired = synchronized(this@DetectionQueue) {
                     ensureActive()
-                    session.also { session = null }
+                    classifier.also { classifier = null }
                 }
                 try {
                     expired?.close()
                 } catch (_: OrtException) {
-                    // No caller remains. Never reuse a session after a failed close.
+                    // 此时已无调用方，关闭失败的 Session 也不再复用。
                 }
             }
         }

@@ -21,6 +21,7 @@ internal class StreamDetection(
     ) {
         var count = 0
         var stopped = false
+        var spare: ByteArray? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -28,7 +29,6 @@ internal class StreamDetection(
     private val streams = mutableMapOf<String, Stream>()
     private val pending = linkedMapOf<Stream, I420Frame>()
     private var running = false
-    private val classifier by lazy { FrameClassifier() }
 
     @Synchronized
     fun register(id: String, interval: Int, sensitive: (Bitmap) -> Unit) {
@@ -52,16 +52,17 @@ internal class StreamDetection(
         synchronized(stream) {
             if (++stream.count < stream.interval) return
             stream.count = 0
+            val spare = synchronized(this) { stream.spare.also { stream.spare = null } }
             val frame = try {
-                I420Frame(buffer, width, height, rotation)
+                I420Frame(buffer, width, height, rotation, spare)
             } catch (e: IllegalArgumentException) {
                 logFailure("input", e)
                 return
             }
             synchronized(this) {
                 if (streams[id] !== stream || stream.stopped) return
-                // Replacing a pending sample preserves this stream's place in line.
-                pending[stream] = frame
+                // 原位替换保留排队顺序，只有被替换或已处理完的帧才能复用。
+                pending.put(stream, frame)?.let { stream.spare = it.data }
                 if (!running) {
                     running = true
                     scope.launch { drain() }
@@ -84,6 +85,10 @@ internal class StreamDetection(
                 detect(stream, frame)
             } catch (e: Exception) {
                 logFailure("frame", e)
+            } finally {
+                synchronized(this) {
+                    if (streams[stream.id] === stream && !stream.stopped) stream.spare = frame.data
+                }
             }
         }
     }
@@ -91,7 +96,7 @@ internal class StreamDetection(
     private suspend fun detect(stream: Stream, frame: I420Frame) {
         val input = frame.bitmap(fullSize = false)
         val hit = try {
-            queue.run { session -> classifier.classify(input, session()).isSensitive(config) }
+            queue.run { classifier -> classifier().classifyStream(input, frame.rotation).isSensitive(config) }
         } catch (e: Exception) {
             logFailure("model", e)
             return
@@ -109,6 +114,7 @@ internal class StreamDetection(
                 return
             }
             stream.stopped = true
+            stream.spare = null
             pending.remove(stream)
         }
         main.post {

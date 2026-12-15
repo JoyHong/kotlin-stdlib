@@ -6,7 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 
-/** Receives Android Log priorities and complete media URIs. Avoid retaining an Activity. */
+/** 接收 Android 日志级别和完整媒体 URI，避免持有 Activity 引用。 */
 fun interface SensitiveLogSink {
     fun log(priority: Int, tag: String, message: String, throwable: Throwable?)
 }
@@ -16,7 +16,7 @@ private const val STAGE_QUEUE = "queue"
 internal const val STAGE_DECODE = "decode"
 internal const val STAGE_INFERENCE = "inference"
 
-// Wrap the entire submission, including time waiting for a worker and delivery to the caller.
+// 总耗时包含排队等待和向调用方交付结果的时间。
 internal suspend fun logDetection(
     sink: SensitiveLogSink?,
     config: SensitiveConfig,
@@ -64,11 +64,11 @@ internal class DetectionLog(private val sink: SensitiveLogSink, private val medi
 
     fun start(uri: Uri) {
         emit(Log.INFO, "start uri=$uri")
-        // Exclude the host's start callback from queue wait time.
+        // 排队耗时不包含宿主处理开始日志的时间。
         stageStartNs = SystemClock.elapsedRealtimeNanos()
     }
 
-    // Record each successful inference before checking for an early exit.
+    // 提前退出前也要统计本次成功推理。
     fun recordFrame(scores: FrameScores) {
         detectedFrames++
         maxNsfw = maxOf(maxNsfw, scores.nsfw)
@@ -101,7 +101,7 @@ internal class DetectionLog(private val sink: SensitiveLogSink, private val medi
         try {
             sink.log(priority, "SensitiveDetector", "task=$task media=$media $message", error)
         } catch (_: Throwable) {
-            // A host logger must never replace a result, failure or cancellation.
+            // 宿主日志异常不能影响检测结果、异常传递或任务取消。
         }
     }
 }

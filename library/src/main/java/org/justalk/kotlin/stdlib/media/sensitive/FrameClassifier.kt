@@ -4,7 +4,10 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import org.justalk.kotlin.stdlib.context.ContextUtils
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -18,7 +21,7 @@ internal data class FrameScores(val nsfl: Float, val nsfw: Float) {
         nsfw >= config.nsfwThreshold || nsfl >= config.nsflThreshold
 }
 
-internal fun openSession(modelPath: String): OrtSession =
+private fun openSession(modelPath: String): OrtSession =
     OrtSession.SessionOptions().use { options ->
         val environment = OrtEnvironment.getEnvironment()
         if (!modelPath.startsWith(ASSET_PREFIX)) {
@@ -30,21 +33,47 @@ internal fun openSession(modelPath: String): OrtSession =
         }
     }
 
-// Reuse buffers for sequential frames without retaining the queue-owned session.
-internal class FrameClassifier {
+// 每个队列串行复用推理缓冲区，空闲时与 Session 一起释放。
+internal class FrameClassifier(modelPath: String) {
     private val pixels = IntArray(PLANE)
     private val rgb = ByteBuffer.allocateDirect(3 * PLANE * Float.SIZE_BYTES)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
 
-    fun classify(frame: Bitmap, session: OrtSession): FrameScores {
+    private val target by lazy { Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888) }
+    private val canvas by lazy { Canvas(target) }
+    private val bounds = Rect(0, 0, INPUT_SIZE, INPUT_SIZE)
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val session = openSession(modelPath)
+
+    fun close() = session.close()
+
+    fun classifyStream(frame: Bitmap, rotation: Int): FrameScores {
+        // 围绕正方形中心旋转，一次绘制完成方向校正和缩放。
+        val output = canvas
+        output.save()
+        try {
+            output.rotate(rotation.toFloat(), INPUT_SIZE / 2f, INPUT_SIZE / 2f)
+            output.drawBitmap(frame, null, bounds, paint)
+        } finally {
+            output.restore()
+        }
+        target.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
+        return infer()
+    }
+
+    fun classify(frame: Bitmap): FrameScores {
         val scaled = Bitmap.createScaledBitmap(frame, INPUT_SIZE, INPUT_SIZE, true)
         try {
             scaled.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
         } finally {
             if (scaled !== frame) scaled.recycle()
         }
-        // XS normalizes RGB and applies softmax in the graph.
+        return infer()
+    }
+
+    private fun infer(): FrameScores {
+        // XS 模型内部已完成 RGB 归一化和 Softmax 计算。
         for (i in pixels.indices) {
             rgb.put(i, Color.red(pixels[i]).toFloat())
             rgb.put(PLANE + i, Color.green(pixels[i]).toFloat())

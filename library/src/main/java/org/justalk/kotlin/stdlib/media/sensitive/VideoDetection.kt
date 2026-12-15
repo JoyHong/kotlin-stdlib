@@ -1,6 +1,5 @@
 package org.justalk.kotlin.stdlib.media.sensitive
 
-import ai.onnxruntime.OrtSession
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -14,13 +13,13 @@ private const val VIDEO_SAMPLE_INTERVAL_US = 500_000L
 
 internal suspend fun detectVideo(
     uri: Uri,
-    session: OrtSession,
+    classifier: FrameClassifier,
     config: SensitiveConfig,
     log: DetectionLog?,
 ): Boolean {
     log?.stage = "open"
     val retriever = MediaMetadataRetriever()
-    // MediaMetadataRetriever.close() requires API 29. Keep the original failure if release also fails.
+    // API 29 以下需用 release()，通过 use 保留处理过程中抛出的原始异常。
     Closeable { retriever.release() }.use {
         val source = mediaResolver.openAssetFileDescriptor(uri, "r")
             ?: throw IOException("Cannot open video")
@@ -36,7 +35,6 @@ internal suspend fun detectVideo(
         val durationUs = durationMs * 1000L
         val limit = config.maxVideoSamples
         val jobContext = currentCoroutineContext()
-        val classifier = FrameClassifier()
         var hasValidFrame = false
         var extractionFailure: RuntimeException? = null
         for (index in 0 until limit) {
@@ -44,14 +42,14 @@ internal suspend fun detectVideo(
             val timeUs = if (durationUs <= limit * VIDEO_SAMPLE_INTERVAL_US) {
                 index * VIDEO_SAMPLE_INTERVAL_US
             } else {
-                // floor(durationUs * index / limit) without overflowing the intermediate product.
+                // 先拆分商和余数，避免时长与采样序号相乘时溢出。
                 durationUs / limit * index + durationUs % limit * index / limit
             }
             if (timeUs >= durationUs) break
             log?.stage = STAGE_DECODE
             val frame = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                    // Keep the short side at least 224 px for common ratios up to 2:1.
+                    // 对长宽比不超过 2:1 的常见视频，缩放时尽量保留至少 224 像素的短边。
                     retriever.getScaledFrameAtTime(
                         timeUs, MediaMetadataRetriever.OPTION_CLOSEST, INPUT_SIZE * 2, INPUT_SIZE * 2
                     )
@@ -72,7 +70,7 @@ internal suspend fun detectVideo(
             val scores = try {
                 jobContext.ensureActive()
                 log?.stage = STAGE_INFERENCE
-                classifier.classify(frame, session).also { log?.stage = "release" }
+                classifier.classify(frame).also { log?.stage = "release" }
             } finally {
                 frame.recycle()
             }
