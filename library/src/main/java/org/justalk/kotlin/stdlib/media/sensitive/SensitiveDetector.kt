@@ -14,8 +14,8 @@ internal val mediaResolver: ContentResolver
     get() = checkNotNull(ContextUtils.getApplication()) { "Application is unavailable" }.contentResolver
 
 data class SensitiveConfig(
-    val nsfwThreshold: Float = 0.7f,
-    val nsflThreshold: Float = 0.7f,
+    val nsfwThreshold: Float = 0.6f,
+    val nsflThreshold: Float = 0.6f,
     val maxVideoSamples: Int = 120,
 ) {
     init {
@@ -45,7 +45,7 @@ object SensitiveDetector {
         }
     }
 
-    /** Call once with the host's verified local XS model before submitting media. */
+    /** Pass a verified local file path or file:///android_asset/... from the host app. */
     fun initialize(
         modelPath: String,
         config: SensitiveConfig = SensitiveConfig(),

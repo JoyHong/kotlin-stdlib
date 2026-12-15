@@ -1,6 +1,5 @@
 package org.justalk.kotlin.demo
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -19,11 +18,8 @@ import org.justalk.kotlin.stdlib.media.sensitive.SensitiveConfig
 import org.justalk.kotlin.stdlib.media.sensitive.SensitiveDetector
 import org.justalk.kotlin.stdlib.media.sensitive.SensitiveLogSink
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.security.MessageDigest
 
 class SensitiveDemoActivity : AppCompatActivity() {
     private lateinit var uriInput: EditText
@@ -66,7 +62,7 @@ class SensitiveDemoActivity : AppCompatActivity() {
         })
         panel.addView(TextView(this).apply {
             text = if (SensitiveDetector.isSupported()) {
-                "XS 模型路径为应用私有目录 files/xs.onnx"
+                "使用 Demo assets 中的 XS 仅权重 INT8 模型"
             } else {
                 "检测需要 API 26+、ARM64 进程和 ONNX Runtime"
             }
@@ -101,9 +97,7 @@ class SensitiveDemoActivity : AppCompatActivity() {
 
         val job = lifecycleScope.launch {
             val status = try {
-                withContext(Dispatchers.IO) {
-                    initializeDetector(applicationContext, intent)
-                }
+                initializeDetector(intent)
                 val result = if (video) {
                     SensitiveDetector.isSensitiveVideo(uri)
                 } else {
@@ -122,35 +116,13 @@ class SensitiveDemoActivity : AppCompatActivity() {
     }
 
     private companion object {
-        const val XS_SHA256 = "8c28c49d9075f3ad15ebdc2961f02d5b3f99be944815b848b49c9f0e6f3fb689"
         val defaults = SensitiveConfig()
         var initialized = false
 
         @Synchronized
-        fun initializeDetector(context: Context, intent: Intent) {
+        fun initializeDetector(intent: Intent) {
             if (initialized) return
             check(SensitiveDetector.isSupported()) { "当前设备或宿主未提供审查所需的 ONNX Runtime" }
-            val model = File(context.filesDir, "xs.onnx")
-            val source = if (model.exists()) model else {
-                // An interrupted copy must not leave a partial model at the final path.
-                val temp = File(context.filesDir, "xs.onnx.tmp")
-                context.assets.open(model.name).use { input ->
-                    temp.outputStream().use { output -> input.copyTo(output) }
-                }
-                temp
-            }
-            val digest = MessageDigest.getInstance("SHA-256")
-            source.inputStream().use { stream ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val count = stream.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-            }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            check(hash == XS_SHA256) { "XS 模型 SHA-256 校验失败" }
-            if (source != model) check(source.renameTo(model)) { "XS 模型保存失败" }
             val config = SensitiveConfig(
                 nsfwThreshold = intent.getFloatExtra("nsfwThreshold", defaults.nsfwThreshold),
                 nsflThreshold = intent.getFloatExtra("nsflThreshold", defaults.nsflThreshold),
@@ -162,7 +134,7 @@ class SensitiveDemoActivity : AppCompatActivity() {
                 Log.println(priority, tag, detail)
                 if (logMode == "throw") error("Demo logSink failure")
             }
-            SensitiveDetector.initialize(model.absolutePath, config, logSink)
+            SensitiveDetector.initialize("file:///android_asset/xs-weight-int8.onnx", config, logSink)
             initialized = true
         }
     }

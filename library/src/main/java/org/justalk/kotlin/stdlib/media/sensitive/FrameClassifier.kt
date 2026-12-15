@@ -5,10 +5,12 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.graphics.Bitmap
 import android.graphics.Color
+import org.justalk.kotlin.stdlib.context.ContextUtils
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal const val INPUT_SIZE = 224
+private const val ASSET_PREFIX = "file:///android_asset/"
 private const val PLANE = INPUT_SIZE * INPUT_SIZE
 
 internal data class FrameScores(val nsfl: Float, val nsfw: Float) {
@@ -18,7 +20,14 @@ internal data class FrameScores(val nsfl: Float, val nsfw: Float) {
 
 internal fun openSession(modelPath: String): OrtSession =
     OrtSession.SessionOptions().use { options ->
-        OrtEnvironment.getEnvironment().createSession(modelPath, options)
+        val environment = OrtEnvironment.getEnvironment()
+        if (!modelPath.startsWith(ASSET_PREFIX)) {
+            environment.createSession(modelPath, options)
+        } else {
+            val app = checkNotNull(ContextUtils.getApplication()) { "Application is unavailable" }
+            val model = app.assets.open(modelPath.removePrefix(ASSET_PREFIX)).use { it.readBytes() }
+            environment.createSession(model, options)
+        }
     }
 
 // One classifier per file. The queue owns the session and the caller owns each frame.
