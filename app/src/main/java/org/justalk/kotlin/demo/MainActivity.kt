@@ -1,5 +1,6 @@
 package org.justalk.kotlin.demo
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -26,6 +27,9 @@ class MainFragment : Fragment(R.layout.fragment_main) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        binding.sensitiveDemo.setOnClickListener {
+            startActivity(Intent(requireContext(), SensitiveDemoActivity::class.java))
+        }
     }
 
 }

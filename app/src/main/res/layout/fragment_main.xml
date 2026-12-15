@@ -16,6 +16,15 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
+        <Button
+            android:id="@+id/sensitive_demo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="图片与视频审查"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/text1" />
+
     </androidx.constraintlayout.widget.ConstraintLayout>
 
 </layout>
