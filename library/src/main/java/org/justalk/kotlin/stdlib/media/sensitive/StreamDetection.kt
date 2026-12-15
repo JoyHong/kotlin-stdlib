@@ -1,0 +1,135 @@
+package org.justalk.kotlin.stdlib.media.sensitive
+
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+
+internal class StreamDetection(
+    private val queue: DetectionQueue,
+    private val config: SensitiveConfig,
+    private val sink: SensitiveLogSink?,
+) {
+    private class Stream(
+        val id: String,
+        val interval: Int,
+        val sensitive: (Bitmap) -> Unit,
+    ) {
+        var count = 0
+        var stopped = false
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(Dispatchers.Default)
+    private val streams = mutableMapOf<String, Stream>()
+    private val pending = linkedMapOf<Stream, I420Frame>()
+    private var running = false
+    private val classifier by lazy { FrameClassifier() }
+
+    @Synchronized
+    fun register(id: String, interval: Int, sensitive: (Bitmap) -> Unit) {
+        unregister(id)
+        streams[id] = Stream(id, interval, sensitive)
+    }
+
+    @Synchronized
+    fun unregister(id: String) {
+        streams.remove(id)?.let { pending.remove(it) }
+    }
+
+    @Synchronized
+    fun clear() {
+        streams.clear()
+        pending.clear()
+    }
+
+    fun submit(id: String, buffer: ByteBuffer, width: Int, height: Int, rotation: Int) {
+        val stream = synchronized(this) { streams[id]?.takeUnless { it.stopped } } ?: return
+        synchronized(stream) {
+            if (++stream.count < stream.interval) return
+            stream.count = 0
+            val frame = try {
+                I420Frame(buffer, width, height, rotation)
+            } catch (e: IllegalArgumentException) {
+                logFailure("input", e)
+                return
+            }
+            synchronized(this) {
+                if (streams[id] !== stream || stream.stopped) return
+                // Replacing a pending sample preserves this stream's place in line.
+                pending[stream] = frame
+                if (!running) {
+                    running = true
+                    scope.launch { drain() }
+                }
+            }
+        }
+    }
+
+    private suspend fun drain() {
+        while (true) {
+            val (stream, frame) = synchronized(this) {
+                val first = pending.keys.firstOrNull()
+                if (first == null) {
+                    running = false
+                    return
+                }
+                first to pending.remove(first)!!
+            }
+            try {
+                detect(stream, frame)
+            } catch (e: Exception) {
+                logFailure("frame", e)
+            }
+        }
+    }
+
+    private suspend fun detect(stream: Stream, frame: I420Frame) {
+        val input = frame.bitmap(fullSize = false)
+        val hit = try {
+            queue.run { session -> classifier.classify(input, session()).isSensitive(config) }
+        } catch (e: Exception) {
+            logFailure("model", e)
+            return
+        } catch (e: LinkageError) {
+            logFailure("model", e)
+            return
+        } finally {
+            input.recycle()
+        }
+        if (!hit || synchronized(this) { streams[stream.id] !== stream }) return
+        val image = frame.bitmap(fullSize = true)
+        synchronized(this) {
+            if (streams[stream.id] !== stream) {
+                image.recycle()
+                return
+            }
+            stream.stopped = true
+            pending.remove(stream)
+        }
+        main.post {
+            val current = synchronized(this) {
+                if (streams[stream.id] !== stream) false
+                else {
+                    streams.remove(stream.id)
+                    true
+                }
+            }
+            if (current) stream.sensitive(image) else image.recycle()
+        }
+    }
+
+    private fun logFailure(stage: String, error: Throwable) {
+        val message = "media=stream failed stage=$stage"
+        val logger = sink
+        if (logger == null) {
+            Log.e("SensitiveDetector", message, error)
+        } else {
+            runCatching { logger.log(Log.ERROR, "SensitiveDetector", message, error) }
+        }
+    }
+}

@@ -36,7 +36,7 @@ internal suspend fun detectVideo(
         val durationUs = durationMs * 1000L
         val limit = config.maxVideoSamples
         val jobContext = currentCoroutineContext()
-        val classifier = FrameClassifier(session)
+        val classifier = FrameClassifier()
         var hasValidFrame = false
         var extractionFailure: RuntimeException? = null
         for (index in 0 until limit) {
@@ -72,7 +72,7 @@ internal suspend fun detectVideo(
             val scores = try {
                 jobContext.ensureActive()
                 log?.stage = STAGE_INFERENCE
-                classifier.classify(frame).also { log?.stage = "release" }
+                classifier.classify(frame, session).also { log?.stage = "release" }
             } finally {
                 frame.recycle()
             }

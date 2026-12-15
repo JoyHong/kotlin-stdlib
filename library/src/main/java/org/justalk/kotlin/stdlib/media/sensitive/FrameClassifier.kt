@@ -30,14 +30,14 @@ internal fun openSession(modelPath: String): OrtSession =
         }
     }
 
-// One classifier per file. The queue owns the session and the caller owns each frame.
-internal class FrameClassifier(private val session: OrtSession) {
+// Reuse buffers for sequential frames without retaining the queue-owned session.
+internal class FrameClassifier {
     private val pixels = IntArray(PLANE)
     private val rgb = ByteBuffer.allocateDirect(3 * PLANE * Float.SIZE_BYTES)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
     private val shape = longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())
 
-    fun classify(frame: Bitmap): FrameScores {
+    fun classify(frame: Bitmap, session: OrtSession): FrameScores {
         val scaled = Bitmap.createScaledBitmap(frame, INPUT_SIZE, INPUT_SIZE, true)
         try {
             scaled.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)

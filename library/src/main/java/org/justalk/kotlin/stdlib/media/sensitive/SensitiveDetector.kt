@@ -9,6 +9,7 @@ import android.os.Process
 import dalvik.system.BaseDexClassLoader
 import org.justalk.kotlin.stdlib.context.ContextUtils
 import java.io.IOException
+import java.nio.ByteBuffer
 
 internal val mediaResolver: ContentResolver
     get() = checkNotNull(ContextUtils.getApplication()) { "Application is unavailable" }.contentResolver
@@ -24,6 +25,7 @@ data class SensitiveConfig(
 }
 
 object SensitiveDetector {
+    @Volatile private var streams: StreamDetection? = null
     private lateinit var queue: DetectionQueue
     private lateinit var config: SensitiveConfig
     private var logSink: SensitiveLogSink? = null
@@ -55,6 +57,35 @@ object SensitiveDetector {
         this.queue = DetectionQueue(modelPath)
         this.config = config
         this.logSink = logSink
+        streams?.clear()
+        streams = StreamDetection(DetectionQueue(modelPath), config, logSink)
+    }
+
+    /**
+     * Registers [streamId] for one detection, replacing any previous registration for that ID.
+     * Samples every [frameInterval] frames, starting at frame [frameInterval].
+     *
+     * The first sensitive frame stops detection. The stream is automatically unregistered
+     * before [onSensitive] runs on the main thread. The host owns the returned bitmap.
+     * Call [registerStream] again to resume detection, or [unregisterStream] to stop early.
+     */
+    fun registerStream(
+        streamId: String,
+        frameInterval: Int = 30,
+        onSensitive: (Bitmap) -> Unit,
+    ) {
+        require(frameInterval > 0) { "frameInterval must be positive" }
+        checkNotNull(streams) { "Initialize SensitiveDetector first" }
+            .register(streamId, frameInterval, onSensitive)
+    }
+
+    /** Packed I420 at the current position. Clockwise rotation in degrees. Safe to reuse on return. */
+    fun analyzeFrame(streamId: String, buffer: ByteBuffer, width: Int, height: Int, rotation: Int = 0) {
+        streams?.submit(streamId, buffer, width, height, rotation)
+    }
+
+    fun unregisterStream(streamId: String) {
+        streams?.unregister(streamId)
     }
 
     suspend fun isSensitiveImage(uri: Uri): Boolean = logDetection(logSink, config, "image", uri) { log ->
@@ -79,7 +110,7 @@ object SensitiveDetector {
                 log?.stage = "model"
                 val active = session()
                 log?.stage = STAGE_INFERENCE
-                val scores = FrameClassifier(active).classify(image)
+                val scores = FrameClassifier().classify(image, active)
                 log?.stage = "release"
                 log?.recordFrame(scores)
                 scores.isSensitive(config)
