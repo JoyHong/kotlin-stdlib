@@ -17,6 +17,7 @@ internal class StreamDetection(
     private class Stream(
         val id: String,
         val interval: Int,
+        val log: DetectionLog?,
         val sensitive: (Bitmap) -> Unit,
     ) {
         var count = 0
@@ -34,7 +35,7 @@ internal class StreamDetection(
     @Synchronized
     fun register(id: String, interval: Int, sensitive: (Bitmap) -> Unit) {
         unregister(id)
-        streams[id] = Stream(id, interval, sensitive)
+        streams[id] = Stream(id, interval, sink?.let { DetectionLog(it, "stream") }, sensitive)
     }
 
     @Synchronized
@@ -85,6 +86,7 @@ internal class StreamDetection(
             try {
                 detect(stream, frame)
             } catch (e: Exception) {
+                stream.log?.stage = "idle"
                 logFailure("frame", e)
             } finally {
                 synchronized(this) {
@@ -95,10 +97,20 @@ internal class StreamDetection(
     }
 
     private suspend fun detect(stream: Stream, frame: I420Frame) {
+        val log = stream.log
+        log?.stage = STAGE_DECODE
         val input = frame.bitmap()
         var hit = false
         try {
-            val sensitive = queue.run { classifier -> classifier().classify(input, frame.rotation).isSensitive(config) }
+            log?.stage = STAGE_QUEUE
+            val sensitive = queue.run { classifier ->
+                log?.stage = "model"
+                val active = classifier()
+                log?.stage = STAGE_INFERENCE
+                val scores = active.classify(input, frame.rotation)
+                log?.recordFrame(scores)
+                scores.isSensitive(config)
+            }
             stream.consecutiveHits = if (sensitive) stream.consecutiveHits + 1 else 0
             hit = stream.consecutiveHits >= 3
         } catch (e: Exception) {
@@ -108,6 +120,7 @@ internal class StreamDetection(
             logFailure("model", e)
             return
         } finally {
+            log?.stage = "idle"
             if (!hit) input.recycle()
         }
         if (!hit) return
@@ -133,7 +146,10 @@ internal class StreamDetection(
                     true
                 }
             }
-            if (current) stream.sensitive(image) else image.recycle()
+            if (current) {
+                log?.success(true, config, " streamId=${stream.id} consecutiveHits=${stream.consecutiveHits}")
+                stream.sensitive(image)
+            } else image.recycle()
         }
     }
 

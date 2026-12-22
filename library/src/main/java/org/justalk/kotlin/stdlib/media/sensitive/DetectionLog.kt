@@ -6,13 +6,13 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.atomic.AtomicLong
 
-/** 接收 Android 日志级别和完整媒体 URI，避免持有 Activity 引用。 */
+/** 接收 Android 日志级别和检测日志，内容可能包含完整媒体 URI 或流 ID，避免持有 Activity 引用。 */
 fun interface SensitiveLogSink {
     fun log(priority: Int, tag: String, message: String, throwable: Throwable?)
 }
 
 private val nextTaskId = AtomicLong()
-private const val STAGE_QUEUE = "queue"
+internal const val STAGE_QUEUE = "queue"
 internal const val STAGE_DECODE = "decode"
 internal const val STAGE_INFERENCE = "inference"
 
@@ -49,7 +49,7 @@ internal class DetectionLog(private val sink: SensitiveLogSink, private val medi
     private var maxNsfl = 0f
     var failedExtractions = 0
 
-    var stage = STAGE_QUEUE
+    var stage = if (media == "stream") "idle" else STAGE_QUEUE
         set(value) {
             val now = SystemClock.elapsedRealtimeNanos()
             val elapsed = now - stageStartNs
@@ -75,9 +75,9 @@ internal class DetectionLog(private val sink: SensitiveLogSink, private val medi
         maxNsfl = maxOf(maxNsfl, scores.nsfl)
     }
 
-    fun success(result: Boolean, config: SensitiveConfig) {
+    fun success(result: Boolean, config: SensitiveConfig, details: String = "") {
         finish(Log.INFO, "success result=$result nsfwThreshold=${config.nsfwThreshold}" +
-            " nsflThreshold=${config.nsflThreshold} maxNsfw=$maxNsfw maxNsfl=$maxNsfl")
+            " nsflThreshold=${config.nsflThreshold} maxNsfw=$maxNsfw maxNsfl=$maxNsfl$details")
     }
 
     fun failure(error: Throwable) {
@@ -90,9 +90,11 @@ internal class DetectionLog(private val sink: SensitiveLogSink, private val medi
 
     private fun finish(priority: Int, status: String, error: Throwable? = null) {
         stage = "end"
-        val frames = if (media == "video") {
-            " detectedFrames=$detectedFrames failedExtractions=$failedExtractions"
-        } else ""
+        val frames = when (media) {
+            "video" -> " detectedFrames=$detectedFrames failedExtractions=$failedExtractions"
+            "stream" -> " detectedFrames=$detectedFrames"
+            else -> ""
+        }
         emit(priority, "$status$frames queueMs=${queueNs / 1_000_000} decodeMs=${decodeNs / 1_000_000}" +
             " inferenceMs=${inferenceNs / 1_000_000} totalMs=${(stageStartNs - startNs) / 1_000_000}", error)
     }
