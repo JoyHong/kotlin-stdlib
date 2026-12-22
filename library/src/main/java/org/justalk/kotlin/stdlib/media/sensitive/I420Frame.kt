@@ -3,6 +3,7 @@ package org.justalk.kotlin.stdlib.media.sensitive
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import java.nio.ByteBuffer
+import kotlin.math.roundToInt
 
 internal class I420Frame(
     buffer: ByteBuffer,
@@ -24,8 +25,9 @@ internal class I420Frame(
 
     // 先降采样再转 RGB，仅在命中后生成原分辨率图片。
     fun bitmap(fullSize: Boolean): Bitmap {
-        val w = if (fullSize) width else minOf(width, INPUT_SIZE * 2)
-        val h = if (fullSize) height else minOf(height, INPUT_SIZE * 2)
+        val scale = if (fullSize) 1.0 else minOf(1.0, INPUT_SIZE * 2.0 / maxOf(width, height))
+        val w = (width * scale).roundToInt().coerceAtLeast(1)
+        val h = (height * scale).roundToInt().coerceAtLeast(1)
         val plane = width * height
         val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val row = IntArray(w)

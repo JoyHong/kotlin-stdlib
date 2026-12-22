@@ -96,7 +96,7 @@ internal class StreamDetection(
     private suspend fun detect(stream: Stream, frame: I420Frame) {
         val input = frame.bitmap(fullSize = false)
         val hit = try {
-            queue.run { classifier -> classifier().classifyStream(input, frame.rotation).isSensitive(config) }
+            queue.run { classifier -> classifier().classify(input, frame.rotation).isSensitive(config) }
         } catch (e: Exception) {
             logFailure("model", e)
             return

@@ -7,7 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.RectF
 import org.justalk.kotlin.stdlib.context.ContextUtils
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -42,33 +42,29 @@ internal class FrameClassifier(modelPath: String) {
 
     private val target by lazy { Bitmap.createBitmap(INPUT_SIZE, INPUT_SIZE, Bitmap.Config.ARGB_8888) }
     private val canvas by lazy { Canvas(target) }
-    private val bounds = Rect(0, 0, INPUT_SIZE, INPUT_SIZE)
+    private val bounds = RectF()
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val session = openSession(modelPath)
 
     fun close() = session.close()
 
-    fun classifyStream(frame: Bitmap, rotation: Int): FrameScores {
-        // 围绕正方形中心旋转，一次绘制完成方向校正和缩放。
+    fun classify(frame: Bitmap, rotation: Int = 0): FrameScores {
+        // 保留完整画面，复用目标位图前清空上一帧的内容。
+        val center = INPUT_SIZE / 2f
+        val scale = center / maxOf(frame.width, frame.height)
+        val halfWidth = frame.width * scale
+        val halfHeight = frame.height * scale
+        bounds.set(center - halfWidth, center - halfHeight, center + halfWidth, center + halfHeight)
         val output = canvas
+        output.drawColor(Color.BLACK)
         output.save()
         try {
-            output.rotate(rotation.toFloat(), INPUT_SIZE / 2f, INPUT_SIZE / 2f)
+            output.rotate(rotation.toFloat(), center, center)
             output.drawBitmap(frame, null, bounds, paint)
         } finally {
             output.restore()
         }
         target.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        return infer()
-    }
-
-    fun classify(frame: Bitmap): FrameScores {
-        val scaled = Bitmap.createScaledBitmap(frame, INPUT_SIZE, INPUT_SIZE, true)
-        try {
-            scaled.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
-        } finally {
-            if (scaled !== frame) scaled.recycle()
-        }
         return infer()
     }
 

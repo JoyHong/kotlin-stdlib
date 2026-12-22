@@ -17,6 +17,8 @@ if (SensitiveDetector.isSupported()) {
 
 图片和视频共用 `SensitiveConfig`。NSFW 和 NSFL 默认阈值均为 0.60，任一分数达到对应阈值即判为敏感。视频最多采样 120 帧。
 
+图片、视频文件和实时流的模型输入统一等比缩放到 224×224 范围内，居中放置并用黑色补齐，保留画面边缘。0.60 是本库的默认阈值。[XS 官方 ONNX 示例](https://huggingface.co/OwenElliott/image-safety-classifier-xs#usage) 直接缩放至正方形，按三个类别中概率最高的一项分类。
+
 Demo 通过 `runtimeOnly` 引入 `app/libs/onnxruntime-arm64.aar`，Debug 和 Release 共用 `app/src/main/assets/xs-weight-int8.onnx`。运行 `:app`，打开「图片与视频审查」并选择媒体。
 
 ### 实时视频流审查
