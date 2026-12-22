@@ -20,6 +20,7 @@ internal class StreamDetection(
         val sensitive: (Bitmap) -> Unit,
     ) {
         var count = 0
+        var consecutiveHits = 0
         var stopped = false
         var spare: ByteArray? = null
     }
@@ -94,9 +95,12 @@ internal class StreamDetection(
     }
 
     private suspend fun detect(stream: Stream, frame: I420Frame) {
-        val input = frame.bitmap(fullSize = false)
-        val hit = try {
-            queue.run { classifier -> classifier().classify(input, frame.rotation).isSensitive(config) }
+        val input = frame.bitmap()
+        var hit = false
+        try {
+            val sensitive = queue.run { classifier -> classifier().classify(input, frame.rotation).isSensitive(config) }
+            stream.consecutiveHits = if (sensitive) stream.consecutiveHits + 1 else 0
+            hit = stream.consecutiveHits >= 3
         } catch (e: Exception) {
             logFailure("model", e)
             return
@@ -104,10 +108,14 @@ internal class StreamDetection(
             logFailure("model", e)
             return
         } finally {
-            input.recycle()
+            if (!hit) input.recycle()
         }
-        if (!hit || synchronized(this) { streams[stream.id] !== stream }) return
-        val image = frame.bitmap(fullSize = true)
+        if (!hit) return
+        if (synchronized(this) { streams[stream.id] !== stream }) {
+            input.recycle()
+            return
+        }
+        val image = frame.rotateForCallback(input)
         synchronized(this) {
             if (streams[stream.id] !== stream) {
                 image.recycle()

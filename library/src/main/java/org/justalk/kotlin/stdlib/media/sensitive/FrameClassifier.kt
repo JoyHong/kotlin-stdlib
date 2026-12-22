@@ -49,9 +49,9 @@ internal class FrameClassifier(modelPath: String) {
     fun close() = session.close()
 
     fun classify(frame: Bitmap, rotation: Int = 0): FrameScores {
-        // 保留完整画面，复用目标位图前清空上一帧的内容。
+        // 按短边等比缩放，画布居中裁掉长边超出的部分。
         val center = INPUT_SIZE / 2f
-        val scale = center / maxOf(frame.width, frame.height)
+        val scale = center / minOf(frame.width, frame.height)
         val halfWidth = frame.width * scale
         val halfHeight = frame.height * scale
         bounds.set(center - halfWidth, center - halfHeight, center + halfWidth, center + halfHeight)

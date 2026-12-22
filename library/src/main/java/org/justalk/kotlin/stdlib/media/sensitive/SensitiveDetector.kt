@@ -15,8 +15,8 @@ internal val mediaResolver: ContentResolver
     get() = checkNotNull(ContextUtils.getApplication()) { "Application is unavailable" }.contentResolver
 
 data class SensitiveConfig(
-    val nsfwThreshold: Float = 0.6f,
-    val nsflThreshold: Float = 0.6f,
+    val nsfwThreshold: Float = 0.75f,
+    val nsflThreshold: Float = 0.75f,
     val maxVideoSamples: Int = 120,
 ) {
     init {
@@ -64,7 +64,7 @@ object SensitiveDetector {
     /**
      * 注册实时视频流，覆盖同一 [streamId] 的旧注册，从第 [frameInterval] 帧开始每隔 [frameInterval] 帧抽检一次。
      *
-     * 首次命中后自动注销，再在主线程回调 [onSensitive]，返回的 Bitmap 由宿主管理。
+     * 连续 3 次有效抽检达到任一分类阈值后自动注销，主线程回调 [onSensitive]，第 3 帧的 Bitmap 由宿主管理。
      * 重新调用 [registerStream] 可恢复检测，调用 [unregisterStream] 可提前停止。
      */
     fun registerStream(
