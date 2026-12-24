@@ -1,7 +1,80 @@
 # kotlin-stdlib
-使用 Kotlin 开发 App，提供的快速搭建工具类
 
-- [RefFileStore 接入说明](docs/ref-file-store.md)
+面向 Android 项目的 Kotlin 扩展与工具库，最低支持 API 23。[library](library) 提供 AAR，[app](app) 演示接入方式。下表和示例对应当前源码，使用已发布版本时请对照相应标签。
+
+## 按功能查找
+
+包名前缀为 `org.justalk.kotlin.stdlib`。基础扩展按接收类型归类，图片、音频、视频等操作按功能归类。
+
+| 包 | 主要用途 | 常用入口 |
+| --- | --- | --- |
+| `app` | Activity、Fragment、画中画 | `setImmersiveMode()`、`viewDataBindingDelegate()` |
+| `context` | 上下文和主题属性 | `getActivity()`、`getAttrColor()`、`getAttrDimension()` |
+| `graphics` | 尺寸、颜色、位图 | `24.dp`、`24.dp(context)`、`16.sp(context)`、`Bitmap.toTempFile()` |
+| `view` | 点击、热区、窗口及布局 | `setOnThrottleClickListener()`、`expand()`、`applyWindowInsets()` |
+| `navigation` | 页面导航 | `NavController.safeNavigate()` |
+| `concurrent` | 线程判断和协程作用域 | `isMainThread`、`AppCoroutineScope` |
+| `io` | 文件、Uri、分享与公共存储 | `copyTo()`、`moveTo()`、`share()`、`saveToPublicStorage()`、[RefFileStore](docs/ref-file-store.md) |
+| `media.image` | 图片信息、解码与压缩 | `getImageSize()`、`toBitmap()`、`ImageUtil.compress()` |
+| `media.audio` | 音频合并 | `AudioUtil.mergeFiles()` |
+| `media.video` | 视频信息与快速起播 | `Uri.getVideoMetadata()`、`QtFastStart` |
+| `media.sensitive` | 图片、视频及实时流检测 | `SensitiveDetector` |
+| `time` | 时间单位和时区 | `5.minutes`、`TimeZoneUtils` |
+| `bluetooth`、`location`、`maps` | 蓝牙、定位、地图标记 | `BluetoothUtil`、`CurrentLocationUtil`、`MarkerAnimation` |
+
+## 使用示例
+
+外屏或多显示器场景请传入目标 View 的 Context。无参数的尺寸属性使用系统默认显示参数。
+
+```kotlin
+import android.view.View
+import org.justalk.kotlin.stdlib.graphics.dp
+import org.justalk.kotlin.stdlib.view.expand
+import org.justalk.kotlin.stdlib.view.setOnThrottleClickListener
+
+fun bindButton(button: View, onClick: () -> Unit) {
+    val padding = 8.dp(button.context)
+    button.setPadding(padding, padding, padding, padding)
+    button.expand()
+    button.setOnThrottleClickListener { onClick() }
+}
+```
+
+在工作线程同步读取视频信息。原始尺寸由 `width`、`height` 提供，显示尺寸已考虑旋转。读取失败时由调用方处理空结果。
+
+```kotlin
+import android.content.Context
+import android.net.Uri
+import android.util.Size
+import org.justalk.kotlin.stdlib.media.video.getVideoMetadata
+
+fun videoSize(context: Context, uri: Uri): Size? {
+    val video = uri.getVideoMetadata(context) ?: return null
+    return Size(video.displayWidth, video.displayHeight)
+}
+```
+
+## 宿主配置
+
+- 基础扩展无需统一初始化。部分图片、文件和检测接口通过 `ContextUtils.getApplication()` 获取应用实例，应在 Application 可用后调用。该方法依赖系统内部 API，获取失败时可能返回 null。
+- `File.share()` 和 `File.open()` 需要宿主配置 FileProvider，授权标识为 `${applicationId}.fileprovider`，路径只覆盖需要共享的文件。保存到公共存储时，Android 9 及以下需要写入外部存储权限。
+- 使用定位或地图时，宿主按需提供 Google Play services 的 Location、Maps 及协程适配依赖，并申请相应权限。可选依赖见 [library/build.gradle](library/build.gradle) 中的 `compileOnly` 声明。
+- 使用图片和视频审查时，宿主须提供运行库及模型，详见下文。
+
+## 从 2.2.71 迁移
+
+本次包结构调整移除了旧入口。请更新导入和 Java 静态调用，并重新编译所有直接使用这些接口的模块。下表省略包名前缀 `org.justalk.kotlin.stdlib`。
+
+| 原入口 | Kotlin 新入口 | Java 新入口 |
+| --- | --- | --- |
+| `Utils.isMainThread` | `concurrent.isMainThread` | `concurrent.ThreadKt.isMainThread()` |
+| `activity` 下的 Activity 扩展 | `app` 下的同名扩展 | `app.ActivityKt` |
+| `net.copyTo` | `io.copyTo` | `io.UriKt.copyTo` |
+| `io` 或 `net` 下的 `getImageSize`、`getImageMimeType`、`isGif` | `media.image` 下的同名扩展 | `media.image.ImageMetadataKt` |
+| `io.toBitmap`、`net.toBitmap` | `media.image.toBitmap` | `media.image.ImageDecoderKt.toBitmap` |
+| `media.ImageUtil`、`media.AudioUtil` | `media.image.ImageUtil`、`media.audio.AudioUtil` | 与 Kotlin 相同 |
+| `io.FileKt.share`、`io.FileKt.open` | 仍使用 `io.share`、`io.open` | `io.FileSharingKt.share`、`io.FileSharingKt.open` |
+| `io.FileKt.saveToPublicStorage` | 仍使用 `io.saveToPublicStorage` | `io.PublicStorageKt.saveToPublicStorage` |
 
 ## 图片与视频审查
 

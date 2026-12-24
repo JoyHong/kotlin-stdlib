@@ -2,7 +2,7 @@ package org.justalk.kotlin.stdlib.media.video
 
 import android.util.Log
 import androidx.annotation.WorkerThread
-import org.justalk.kotlin.stdlib.Utils.isMainThread
+import org.justalk.kotlin.stdlib.concurrent.isMainThread
 import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream

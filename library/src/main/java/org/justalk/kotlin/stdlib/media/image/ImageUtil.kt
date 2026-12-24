@@ -1,4 +1,4 @@
-package org.justalk.kotlin.stdlib.media
+package org.justalk.kotlin.stdlib.media.image
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,7 +8,7 @@ import android.os.Build
 import androidx.annotation.IntRange
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
-import org.justalk.kotlin.stdlib.Utils.isMainThread
+import org.justalk.kotlin.stdlib.concurrent.isMainThread
 import org.justalk.kotlin.stdlib.context.ContextUtils
 import org.justalk.kotlin.stdlib.io.moveTo
 import java.io.ByteArrayOutputStream
@@ -18,6 +18,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
+/** 图片压缩、缩放和方向修正。 */
 object ImageUtil {
 
     /**

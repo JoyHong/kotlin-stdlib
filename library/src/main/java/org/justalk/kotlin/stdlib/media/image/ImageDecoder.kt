@@ -1,71 +1,36 @@
-package org.justalk.kotlin.stdlib.net
+package org.justalk.kotlin.stdlib.media.image
 
-import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Size
 import android.widget.ImageView
 import androidx.core.graphics.scale
-import androidx.core.net.toFile
-import androidx.documentfile.provider.DocumentFile
-import androidx.exifinterface.media.ExifInterface
 import org.justalk.kotlin.stdlib.context.ContextUtils
-import org.justalk.kotlin.stdlib.media.ImageUtil
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * 获取 Uri 对应图片的尺寸（已根据 EXIF 方向信息修正宽高）。
+ * 将图片文件解码为方向修正后的 Bitmap，并根据指定的 [scaleType] 缩放到目标尺寸。
  *
- * 不会解码完整 Bitmap，仅读取图片头信息和 EXIF，非常轻量。
- *
- * @return 修正方向后的图片尺寸 [Size]（width, height）
- * @throws IOException 无法打开 Uri 对应的 InputStream（文件不存在、已删除、磁盘错误等）
- * @throws SecurityException 无权限读取该 Uri （缺少 READ_EXTERNAL_STORAGE 或未授予 URI 权限）
- * @throws RuntimeException 图片头信息解析失败，无法获取有效尺寸
+ * @param width     目标宽度（像素），默认 [Int.MAX_VALUE] 表示不限制
+ * @param height    目标高度（像素），默认 [Int.MAX_VALUE] 表示不限制
+ * @param scaleType 缩放模式，默认 [ImageView.ScaleType.CENTER_INSIDE]
+ * @return 方向修正且按 scaleType 缩放后的 Bitmap
+ * @throws IOException 无法打开文件对应的 InputStream（文件不存在、已删除、磁盘错误等）
+ * @throws SecurityException 无权限读取该文件
+ * @throws RuntimeException 如果无法解码图片
+ * @see [Uri.toBitmap]
  */
 @Throws(IOException::class, SecurityException::class, RuntimeException::class)
-fun Uri.getImageSize(): Size {
-    val resolver = ContextUtils.getApplication().contentResolver
-
-    // 1. 读取原始宽高（不解码 Bitmap）
-    val options = BitmapFactory.Options().also { opts ->
-        opts.inJustDecodeBounds = true
-        val stream = resolver.openInputStream(this)
-            ?: throw IOException("Could not open InputStream: $this")
-        stream.use { BitmapFactory.decodeStream(it, null, opts) }
-    }
-    val rawWidth = options.outWidth
-    val rawHeight = options.outHeight
-    if (rawWidth <= 0 || rawHeight <= 0) {
-        throw RuntimeException("Could not read image dimensions: $this")
-    }
-
-    // 2. 读取 EXIF 方向，判断是否需要交换宽高
-    //    AndroidX ExifInterface 支持 JPEG / WebP / PNG / HEIF 等格式，
-    //    对于不含 EXIF 的格式会返回 ORIENTATION_NORMAL，无需额外判断文件类型。
-    val needSwap = try {
-        resolver.openInputStream(this)?.use { stream ->
-            val orientation = ExifInterface(stream)
-                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            orientation == ExifInterface.ORIENTATION_ROTATE_90
-                    || orientation == ExifInterface.ORIENTATION_ROTATE_270
-                    || orientation == ExifInterface.ORIENTATION_TRANSPOSE
-                    || orientation == ExifInterface.ORIENTATION_TRANSVERSE
-        } == true
-    } catch (e: IOException) {
-        // EXIF 解析失败（文件损坏等），降级为不交换宽高
-        false
-    }
-
-    return if (needSwap) Size(rawHeight, rawWidth) else Size(rawWidth, rawHeight)
-}
-
+@JvmOverloads
+fun File.toBitmap(
+    width: Int = Int.MAX_VALUE,
+    height: Int = Int.MAX_VALUE,
+    scaleType: ImageView.ScaleType = ImageView.ScaleType.CENTER_INSIDE
+): Bitmap = Uri.fromFile(this).toBitmap(width, height, scaleType)
 
 /**
  * 将 Uri 解码为方向修正后的 Bitmap，并根据指定的 [scaleType] 缩放到目标尺寸。
@@ -181,53 +146,4 @@ fun Uri.toBitmap(
 
     // 5. 按 scaleType 缩放/裁剪
     return applyScaleType(bitmap)
-}
-
-/**
- * 判断是否是 Gif 格式
- */
-fun Uri.isGif(): Boolean {
-    val documentFile = if (scheme == ContentResolver.SCHEME_CONTENT) {
-        DocumentFile.fromSingleUri(ContextUtils.getApplication(), this)
-    } else if (scheme == ContentResolver.SCHEME_FILE) {
-        DocumentFile.fromFile(toFile())
-    } else {
-        null
-    }
-    return documentFile?.type?.lowercase(Locale.US)?.let { mimeType ->
-        mimeType == "image/gif"
-    } ?: toString().endsWith(".gif", ignoreCase = true)
-}
-
-/**
- * 拷贝文件到指定的 file
- */
-@Throws(Exception::class)
-fun Uri.copyTo(target: File): File {
-    target.parentFile?.mkdirs()
-    val tmpFile = File(target.parent, "${target.name}.tmp")
-    if (tmpFile.exists()) {
-        tmpFile.delete()
-    }
-    try {
-        ContextUtils.getApplication().contentResolver.openInputStream(this)!!.use { input ->
-            tmpFile.outputStream().use { output ->
-                input.copyTo(output)
-            }
-        }
-        val renameSuccess = tmpFile.renameTo(target)
-        if (!renameSuccess) {
-            if (target.exists()) {
-                return target
-            }
-            tmpFile.delete()
-            throw RuntimeException("renameTo failure")
-        }
-        return target
-    } catch (e: Exception) {
-        if (tmpFile.exists()) {
-            tmpFile.delete()
-        }
-        throw e
-    }
 }

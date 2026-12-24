@@ -4,11 +4,10 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import org.justalk.kotlin.stdlib.context.ContextUtils
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * 将 Bitmap 保存为临时文件
+ * 将 Bitmap 保存为临时文件，不回收原图。写入失败时尝试删除未完成的文件。
  *
  * 特性：
  * 1. 保存位置：context.cacheDir (内部缓存目录)。
@@ -28,6 +27,8 @@ fun Bitmap.toTempFile(
     format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG,
     quality: Int = 100
 ): File? {
+    var tempFile: File? = null
+    var completed = false
     return try {
         // 1. 确定文件后缀
         val extension = when (format) {
@@ -43,18 +44,17 @@ fun Bitmap.toTempFile(
         val cacheDir = ContextUtils.getApplication().cacheDir
         val targetDir = folderName?.takeIf { it.isNotEmpty() }?.let { File(cacheDir, it) } ?: cacheDir
         if (!targetDir.exists()) targetDir.mkdirs()
-        val tempFile = File.createTempFile("temp_img_", extension, targetDir)
+        tempFile = File.createTempFile("temp_img_", extension, targetDir)
         // 3. 注册 JVM 退出时的删除钩子 (满足你的“退出后清理”需求)
         // 注意：如果是 Force Stop 或 Crash，这个可能不会触发，但放在 cacheDir 里是安全的
         tempFile.deleteOnExit()
-        // 4. 写入文件
-        FileOutputStream(tempFile).use { output ->
-            this.compress(format, quality, output)
-            output.flush()
-        }
-        tempFile
+        // 关闭输出流成功后才标记完成，避免把部分写入的文件交给调用方。
+        completed = tempFile.outputStream().use { compress(format, quality, it) }
+        if (completed) tempFile else null
     } catch (e: IOException) {
         e.printStackTrace()
         null
+    } finally {
+        if (!completed) tempFile?.delete()
     }
 }

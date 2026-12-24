@@ -1,0 +1,4 @@
+<resources>
+    <item name="stdlib_touch_expansion" type="id" />
+    <item name="stdlib_last_click_elapsed_ms" type="id" />
+</resources>

@@ -8,7 +8,7 @@ import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import org.justalk.kotlin.demo.databinding.FragmentMainBinding
-import org.justalk.kotlin.stdlib.activity.setImmersiveMode
+import org.justalk.kotlin.stdlib.app.setImmersiveMode
 import org.justalk.kotlin.stdlib.app.viewDataBindingDelegate
 
 class MainActivity : AppCompatActivity() {

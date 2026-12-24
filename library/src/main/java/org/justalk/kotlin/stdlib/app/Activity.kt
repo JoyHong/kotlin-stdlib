@@ -1,4 +1,4 @@
-package org.justalk.kotlin.stdlib.activity
+package org.justalk.kotlin.stdlib.app
 
 import android.app.Activity
 import android.graphics.Color
@@ -72,6 +72,7 @@ fun Activity.setLightSystemBars(isLight: Boolean) {
     window.setLightSystemBars(isLight)
 }
 
+/** 创建当前窗口的系统栏控制器。 */
 fun Activity.compatCombo(): WindowCompatCombo {
     return WindowCompatCombo(window)
 }

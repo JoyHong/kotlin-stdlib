@@ -1,13 +1,14 @@
-package org.justalk.kotlin.stdlib.media
+package org.justalk.kotlin.stdlib.media.audio
 
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import org.justalk.kotlin.stdlib.Utils.isMainThread
+import org.justalk.kotlin.stdlib.concurrent.isMainThread
 import java.io.File
 import java.nio.ByteBuffer
 
+/** 合并音频文件。 */
 object AudioUtil {
 
     private const val TRIM_START_US = 150_000L // 定义修剪开始时间0.15s，单位为微秒 (microseconds)
