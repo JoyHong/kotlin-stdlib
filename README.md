@@ -19,6 +19,7 @@
 | `media.audio` | 音频合并 | `AudioUtil.mergeFiles()` |
 | `media.video` | 视频信息与快速起播 | `Uri.getVideoMetadata()`、`QtFastStart` |
 | `media.sensitive` | 图片、视频及实时流检测 | `SensitiveDetector` |
+| `text` | 展示时隔离双向文本 | `name.isolateBidi()`、`phone.isolateBidi(forceLtr = true)` |
 | `time` | 时间单位和时区 | `5.minutes`、`TimeZoneUtils` |
 | `bluetooth`、`location`、`maps` | 蓝牙、定位、地图标记 | `BluetoothUtil`、`CurrentLocationUtil`、`MarkerAnimation` |
 
