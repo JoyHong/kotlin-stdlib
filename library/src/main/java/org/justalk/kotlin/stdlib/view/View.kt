@@ -7,6 +7,7 @@ import android.view.ViewTreeObserver
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import org.justalk.kotlin.stdlib.context.getActivity
@@ -93,4 +94,16 @@ inline fun View.doOnGlobalLayout(crossinline action: (view: View) -> Unit) {
             action(this@doOnGlobalLayout)
         }
     })
+}
+
+/** 每次收到布局变化通知时执行，返回的监听器可通过 removeOnLayoutChangeListener 移除。 */
+inline fun View.doOnEachLayout(crossinline action: (View) -> Unit): View.OnLayoutChangeListener {
+    val listener = View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ -> action(view) }
+    addOnLayoutChangeListener(listener)
+    return listener
+}
+
+/** 下次布局时将操作投递到 View 的消息队列，在布局回调结束后执行一次。 */
+inline fun View.doAfterNextLayout(crossinline action: () -> Unit) {
+    doOnNextLayout { view -> view.post { action() } }
 }

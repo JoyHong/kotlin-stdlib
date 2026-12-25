@@ -5,6 +5,12 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
+
+/** 关闭当前 [SimpleItemAnimator] 的内容变化动画，保留增删和移动动画。 */
+fun RecyclerView.disableChangeAnimations() {
+    (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+}
 
 // 一般用在聊天列表, 并且 RecyclerView 的 xml 设置 reverseLayout 为 true
 fun RecyclerView.applyVerticalTranslation() {
